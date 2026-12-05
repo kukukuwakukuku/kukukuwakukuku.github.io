@@ -152,7 +152,7 @@ class FountainDecoder {
 
 const $ = (id) => document.getElementById(id);
 let decoder = null, seenSeeds = new Set(), validPkts = 0, dupPkts = 0, errPkts = 0;
-let chCnt =;
+let chCnt = new Uint32Array(3);
 let startTime = 0, scanCnt = 0, lastFpsT = 0, scanning = false, detector = null;
 
 // 正方形ガイド枠を高精細 600x600 で切り出し、R/G/Bの3枚のCanvasへ分離
@@ -305,7 +305,7 @@ $('startBtn').onclick = async () => {
 };
 
 $('resetBtn').onclick = () => {
-  decoder = null; seenSeeds.clear(); validPkts = dupPkts = errPkts = 0; chCnt =;
+  decoder = null; seenSeeds.clear(); validPkts = dupPkts = errPkts = 0; chCnt = new Uint32Array(3);
   $('pctText').textContent = "0.0%"; $('barFill').style.width = "0%";
   $('blockDetail').textContent = "BLOCKS: 0 / ?"; $('fileDetail').textContent = "RESET COMPLETE";
   scanning = true; scanLoop();
