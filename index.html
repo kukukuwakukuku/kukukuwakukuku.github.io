@@ -3,19 +3,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>OPTICAL FOUNTAIN RX // v2.0 TURBO</title>
+<title>OPTICAL FOUNTAIN RX // v5.0 RGB 3X</title>
 <style>
   :root { --bg: #0b0e14; --panel: #151a24; --accent: #00ffcc; --warn: #ff4757; --text: #e2e8f0; --muted: #64748b; }
   body { margin: 0; padding: 12px; background: var(--bg); color: var(--text); font-family: monospace; display: flex; flex-direction: column; gap: 10px; min-height: 100vh; box-sizing: border-box; }
   h1 { font-size: 15px; margin: 0; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
   .cam-box { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 44vh; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #263042; display: flex; align-items: center; justify-content: center; }
   video { width: 100%; height: 100%; object-fit: cover; }
-  .guide { position: absolute; width: 70%; height: 70%; border: 2px solid rgba(0, 255, 204, 0.85); border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); }
-  .progress-wrap { background: var(--panel); padding: 14px; border-radius: 8px; border: 1px solid #263042; }
-  .bar-bg { width: 100%; height: 18px; background: #0b0e14; border-radius: 4px; overflow: hidden; margin: 8px 0; border: 1px solid #263042; }
-  .bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
+  .guide { position: absolute; width: 72%; height: 72%; border: 2px solid rgba(0, 255, 204, 0.85); border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); }
+  .rgb-bar { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .ch-pill { background: var(--panel); padding: 6px 8px; border-radius: 6px; font-size: 11px; text-align: center; border: 1px solid #263042; font-weight: bold; }
+  .progress-wrap { background: var(--panel); padding: 12px; border-radius: 8px; border: 1px solid #263042; }
+  .bar-bg { width: 100%; height: 16px; background: #0b0e14; border-radius: 4px; overflow: hidden; margin: 6px 0; border: 1px solid #263042; }
+  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #ff4757, #2ed573, #1e90ff); transition: width 0.08s linear; }
   .pct-row { display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; }
-  .stats { background: var(--panel); padding: 12px; border-radius: 8px; font-size: 12px; line-height: 1.8; border: 1px solid #263042; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+  .stats { background: var(--panel); padding: 10px 12px; border-radius: 8px; font-size: 12px; line-height: 1.7; border: 1px solid #263042; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
   .stats div { display: flex; justify-content: space-between; }
   .stats span.val { color: var(--accent); font-weight: bold; }
   button { background: var(--accent); color: #000; border: none; padding: 14px; font-weight: bold; border-radius: 6px; font-size: 14px; cursor: pointer; width: 100%; }
@@ -24,18 +26,23 @@
 </style>
 </head>
 <body>
-  <h1><span>OPTICAL RX // TURBO v2</span><span id="engineBadge" style="font-size:11px; color:var(--muted);">INIT...</span></h1>
+  <h1><span>OPTICAL RX // v5.0 RGB 3X</span><span id="engineBadge" style="font-size:11px; color:var(--muted);">INIT...</span></h1>
   <div id="errBox"></div>
   <div class="cam-box">
     <video id="video" playsinline muted></video>
     <div class="guide"></div>
+  </div>
+  <div class="rgb-bar">
+    <div class="ch-pill" style="color:#ff6b81;">R-CH: <span id="cntR">0</span></div>
+    <div class="ch-pill" style="color:#7bed9f;">G-CH: <span id="cntG">0</span></div>
+    <div class="ch-pill" style="color:#70a1ff;">B-CH: <span id="cntB">0</span></div>
   </div>
   <div class="progress-wrap">
     <div class="pct-row"><span>RECOVERY PROGRESS</span><span id="pctText" style="color:var(--accent);">0.0%</span></div>
     <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
     <div style="font-size:11px; color:var(--muted); display:flex; justify-content:space-between;">
       <span id="blockDetail">BLOCKS: 0 / ?</span>
-      <span id="fileDetail">枠内にQRをピッタリ収めてください</span>
+      <span id="fileDetail">正方形枠にカラーQRを映してください</span>
     </div>
   </div>
   <div class="stats">
@@ -44,10 +51,9 @@
     <div>VALID PKTS: <span class="val" id="statValid">0</span></div>
     <div>DUP / ERR: <span class="val" id="statDrop">0 / 0</span></div>
   </div>
-  <button id="startBtn">CAMERA START (TURBO)</button>
+  <button id="startBtn">CAMERA START (RGB 3X)</button>
   <button id="resetBtn" class="reset" style="display:none;">RESET BUFFER</button>
 <script>
-
 
 const B45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 const B45_MAP = new Int8Array(128).fill(-1);
@@ -146,33 +152,39 @@ class FountainDecoder {
 
 const $ = (id) => document.getElementById(id);
 let decoder = null, seenSeeds = new Set(), validPkts = 0, dupPkts = 0, errPkts = 0;
+let chCnt =;
 let startTime = 0, scanCnt = 0, lastFpsT = 0, scanning = false, detector = null;
 
-// 高速化用オフスクリーンCanvas（中央70%だけを540x540に切り出して解析）
-const CROP_SIZE = 540;
-const cropCanvas = document.createElement('canvas');
-cropCanvas.width = cropCanvas.height = CROP_SIZE;
-const cropCtx = cropCanvas.getContext('2d', { alpha: false, desynchronized: true });
+// 正方形ガイド枠を高精細 600x600 で切り出し、R/G/Bの3枚のCanvasへ分離
+const SIZE = 600;
+const srcCanvas = document.createElement('canvas'); srcCanvas.width = srcCanvas.height = SIZE;
+const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
+
+const chCanvases = [0, 1, 2].map(() => {
+  const c = document.createElement('canvas'); c.width = c.height = SIZE; return c;
+});
+const chCtxs = chCanvases.map(c => c.getContext('2d', { alpha: false }));
+const chImgs = chCtxs.map(ctx => ctx.createImageData(SIZE, SIZE));
 
 function showErr(msg) { const b = $('errBox'); b.style.display = 'block'; b.textContent = msg; }
 
 if ('BarcodeDetector' in window) {
   detector = new BarcodeDetector({ formats: ['qr_code'] });
-  $('engineBadge').textContent = "TURBO CROP + HW ACCEL";
+  $('engineBadge').textContent = "RGB 3-CH DEMUX READY";
   $('engineBadge').style.color = "var(--accent)";
 } else {
   $('engineBadge').textContent = "UNSUPPORTED BROWSER";
   showErr("Android版の最新Google Chromeで開いてください。");
 }
 
-function processQRText(text) {
+async function processQRText(text, chIdx) {
   const pkt = decodeBase45(text);
   if (!pkt || pkt.length < 17) { errPkts++; return; }
 
   const dv = new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength);
   const seed = dv.getUint32(0, false);
   const K = dv.getUint32(4, false);
-  const origBytes = dv.getUint32(8, false);
+  const streamBytes = dv.getUint32(8, false);
   const recvCrc = dv.getUint32(12, false);
   const payload = pkt.subarray(16);
 
@@ -183,12 +195,13 @@ function processQRText(text) {
   if (seenSeeds.has(seed)) { dupPkts++; return; }
   seenSeeds.add(seed);
   validPkts++;
+  chCnt[chIdx]++;
 
   if (!decoder || decoder.K !== K || decoder.chunkSize !== payload.length) {
-    decoder = new FountainDecoder(K, payload.length, origBytes);
+    decoder = new FountainDecoder(K, payload.length, streamBytes);
     seenSeeds.clear(); seenSeeds.add(seed);
     startTime = performance.now();
-    $('fileDetail').textContent = `SIZE: ${(origBytes / 1024).toFixed(1)} KB`;
+    $('fileDetail').textContent = `STREAM: ${(streamBytes / 1024).toFixed(1)} KB`;
     $('resetBtn').style.display = 'block';
   }
 
@@ -204,10 +217,13 @@ function processQRText(text) {
     $('statSpeed').textContent = ((recBytes / 1024) / elapsed).toFixed(1) + " KB/s";
   }
 
-  if (decoder.isComplete()) {
+  if (decoder.isComplete() && scanning) {
     scanning = false;
-    const { fileName, fileData } = decoder.assemble();
-    $('fileDetail').textContent = `DONE: ${fileName}`;
+    $('fileDetail').textContent = "DECOMPRESSING...";
+    const { fileName, fileData } = await decoder.assemble();
+    const totalElapsed = (performance.now() - startTime) / 1000;
+    const effSpeed = (fileData.length / 1024) / totalElapsed;
+    $('fileDetail').textContent = `DONE: ${fileName} (${effSpeed.toFixed(1)} KB/s)`;
     const blob = new Blob([fileData]);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -222,14 +238,32 @@ async function scanLoop() {
   if (video.readyState === video.HAVE_ENOUGH_DATA && detector) {
     const vw = video.videoWidth, vh = video.videoHeight;
     const minDim = Math.min(vw, vh);
-    const cropDim = (minDim * 0.74) | 0; // ガイド枠(70%)より少し広めに切り出し
+    const cropDim = (minDim * 0.76) | 0;
     const sx = ((vw - cropDim) / 2) | 0;
     const sy = ((vh - cropDim) / 2) | 0;
-    cropCtx.drawImage(video, sx, sy, cropDim, cropDim, 0, 0, CROP_SIZE, CROP_SIZE);
+    srcCtx.drawImage(video, sx, sy, cropDim, cropDim, 0, 0, SIZE, SIZE);
 
+    // ピクセル配列を取得してR/G/Bの3枚のグレースケール画像へ分離
+    const srcData = srcCtx.getImageData(0, 0, SIZE, SIZE).data;
+    const dR = chImgs[0].data, dG = chImgs[1].data, dB = chImgs[2].data;
+    for (let i = 0; i < srcData.length; i += 4) {
+      const r = srcData[i], g = srcData[i + 1], b = srcData[i + 2];
+      dR[i] = dR[i + 1] = dR[i + 2] = r; dR[i + 3] = 255;
+      dG[i] = dG[i + 1] = dG[i + 2] = g; dG[i + 3] = 255;
+      dB[i] = dB[i + 1] = dB[i + 2] = b; dB[i + 3] = 255;
+    }
+    for (let c = 0; c < 3; c++) chCtxs[c].putImageData(chImgs[c], 0, 0);
+
+    // 3チャンネルを並列デコード
     try {
-      const codes = await detector.detect(cropCanvas);
-      for (const c of codes) processQRText(c.rawValue);
+      const results = await Promise.all([
+        detector.detect(chCanvases[0]),
+        detector.detect(chCanvases[1]),
+        detector.detect(chCanvases[2])
+      ]);
+      for (let c = 0; c < 3; c++) {
+        for (const code of results[c]) await processQRText(code.rawValue, c);
+      }
     } catch (e) {}
 
     scanCnt++;
@@ -240,8 +274,11 @@ async function scanLoop() {
     }
     $('statValid').textContent = validPkts;
     $('statDrop').textContent = `${dupPkts} / ${errPkts}`;
+    $('cntR').textContent = chCnt[0];
+    $('cntG').textContent = chCnt[1];
+    $('cntB').textContent = chCnt[2];
   }
-  setTimeout(scanLoop, 0); // rAFの描画待ちを挟まず最速ループ
+  setTimeout(scanLoop, 0);
 }
 
 $('startBtn').onclick = async () => {
@@ -249,8 +286,8 @@ $('startBtn').onclick = async () => {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: 'environment',
-        width: { ideal: 1080 },
-        height: { ideal: 1080 },
+        width: { ideal: 1280 },
+        height: { ideal: 1280 },
         frameRate: { ideal: 60 },
         focusMode: { ideal: 'continuous' }
       }
@@ -268,7 +305,7 @@ $('startBtn').onclick = async () => {
 };
 
 $('resetBtn').onclick = () => {
-  decoder = null; seenSeeds.clear(); validPkts = dupPkts = errPkts = 0;
+  decoder = null; seenSeeds.clear(); validPkts = dupPkts = errPkts = 0; chCnt =;
   $('pctText').textContent = "0.0%"; $('barFill').style.width = "0%";
   $('blockDetail').textContent = "BLOCKS: 0 / ?"; $('fileDetail').textContent = "RESET COMPLETE";
   scanning = true; scanLoop();
