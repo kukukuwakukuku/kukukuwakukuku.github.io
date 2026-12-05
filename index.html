@@ -155,7 +155,6 @@ let decoder = null, seenSeeds = new Set(), validPkts = 0, dupPkts = 0, errPkts =
 let chCnt = new Uint32Array(3);
 let startTime = 0, scanCnt = 0, lastFpsT = 0, scanning = false, detector = null;
 
-// 高精細 680x680 で切り出し（微細ドットのR/B分離精度を向上）
 const SIZE = 680;
 const srcCanvas = document.createElement('canvas'); srcCanvas.width = srcCanvas.height = SIZE;
 const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
@@ -166,12 +165,11 @@ const chCanvases = Array.from({ length: 3 }, () => {
 const chCtxs = chCanvases.map(c => c.getContext('2d', { alpha: false }));
 const chImgs = chCtxs.map(ctx => ctx.createImageData(SIZE, SIZE));
 
-// コントラスト強調用の高速ルックアップテーブル (S字トーンカーブ: 中間グレーを白黒へ引き離す)
+// コントラスト強調LUT (白黒の境界をくっきり分離)
 const LUT = new Uint8ClampedArray(256);
 for (let i = 0; i < 256; i++) {
   const norm = i / 255;
-  // シグモイド風の急峻カーブ（閾値0.48付近で白黒をパキッと分離）
-  const stretched = 1 / (1 + Math.exp(-12 * (norm - 0.48)));
+  const stretched = 1 / (1 + Math.exp(-11 * (norm - 0.50)));
   LUT[i] = (stretched * 255) | 0;
 }
 
@@ -179,7 +177,7 @@ function showErr(msg) { const b = $('errBox'); b.style.display = 'block'; b.text
 
 if ('BarcodeDetector' in window) {
   detector = new BarcodeDetector({ formats: ['qr_code'] });
-  $('engineBadge').textContent = "CHROMA-CANCEL v6.0";
+  $('engineBadge').textContent = "AUTO-WB + CHROMA v7.0";
   $('engineBadge').style.color = "var(--accent)";
 } else {
   $('engineBadge').textContent = "UNSUPPORTED BROWSER";
@@ -253,18 +251,30 @@ async function scanLoop() {
     srcCtx.drawImage(video, sx, sy, cropDim, cropDim, 0, 0, SIZE, SIZE);
 
     const srcData = srcCtx.getImageData(0, 0, SIZE, SIZE).data;
+
+    // 1. リアルタイム・オートホワイトバランス計測（画像内の白ピークを各色ごとに検出）
+    let maxR = 160, maxG = 160, maxB = 160;
+    for (let i = 0; i < srcData.length; i += 64) { // 高速サンプリング
+      if (srcData[i] > maxR) maxR = srcData[i];
+      if (srcData[i + 1] > maxG) maxG = srcData[i + 1];
+      if (srcData[i + 2] > maxB) maxB = srcData[i + 2];
+    }
+    const gainR = 255 / maxR;
+    const gainG = 255 / maxG;
+    const gainB = 255 / maxB;
+
     const dR = chImgs[0].data, dG = chImgs[1].data, dB = chImgs[2].data;
 
-    // 色干渉キャンセル（クロストーク除去）＋ 動的コントラスト強調ループ
+    // 2. 正規化ゲイン適用 ＋ 弱めのクロストーク除去
     for (let i = 0; i < srcData.length; i += 4) {
-      const r = srcData[i], g = srcData[i + 1], b = srcData[i + 2];
+      const r = srcData[i] * gainR;
+      const g = srcData[i + 1] * gainG;
+      const b = srcData[i + 2] * gainB;
 
-      // R: 緑(G)からの漏れ込みを28%カットし、赤ゲインを1.2倍補正
-      const cleanR = LUT[Math.max(0, Math.min(255, (r * 1.20 - g * 0.28) | 0))];
-      // G: 最も高解像度なため、R/Bからのわずかな漏れのみ10%カット
-      const cleanG = LUT[Math.max(0, Math.min(255, (g * 1.10 - r * 0.08 - b * 0.08) | 0))];
-      // B: 青センサーは感度が低いためゲイン1.28倍＋緑(G)の漏れを30%カット
-      const cleanB = LUT[Math.max(0, Math.min(255, (b * 1.28 - g * 0.30) | 0))];
+      const cleanR = LUT[Math.max(0, Math.min(255, (r * 1.15 - g * 0.18) | 0))];
+      const cleanG = LUT[Math.max(0, Math.min(255, (g * 1.08 - r * 0.06 - b * 0.06) | 0))];
+      // Bは正規化ゲインで白ピークを255に揃えた上で、Gの漏れを15%だけ軽く引く
+      const cleanB = LUT[Math.max(0, Math.min(255, (b * 1.18 - g * 0.15) | 0))];
 
       dR[i] = dR[i + 1] = dR[i + 2] = cleanR; dR[i + 3] = 255;
       dG[i] = dG[i + 1] = dG[i + 2] = cleanG; dG[i + 3] = 255;
