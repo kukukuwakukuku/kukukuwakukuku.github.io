@@ -3,17 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>OPTICAL FOUNTAIN RX // 限界突破QR受信機</title>
+<title>OPTICAL FOUNTAIN RX // v2.0 TURBO</title>
 <style>
   :root { --bg: #0b0e14; --panel: #151a24; --accent: #00ffcc; --warn: #ff4757; --text: #e2e8f0; --muted: #64748b; }
-  body { margin: 0; padding: 12px; background: var(--bg); color: var(--text); font-family: monospace; display: flex; flex-direction: column; gap: 12px; min-height: 100vh; box-sizing: border-box; }
+  body { margin: 0; padding: 12px; background: var(--bg); color: var(--text); font-family: monospace; display: flex; flex-direction: column; gap: 10px; min-height: 100vh; box-sizing: border-box; }
   h1 { font-size: 15px; margin: 0; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
-  .cam-box { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 45vh; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #263042; display: flex; align-items: center; justify-content: center; }
+  .cam-box { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 44vh; background: #000; border-radius: 8px; overflow: hidden; border: 1px solid #263042; display: flex; align-items: center; justify-content: center; }
   video { width: 100%; height: 100%; object-fit: cover; }
-  .guide { position: absolute; width: 72%; height: 72%; border: 2px dashed rgba(0, 255, 204, 0.5); border-radius: 12px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45); }
+  .guide { position: absolute; width: 70%; height: 70%; border: 2px solid rgba(0, 255, 204, 0.85); border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); }
   .progress-wrap { background: var(--panel); padding: 14px; border-radius: 8px; border: 1px solid #263042; }
   .bar-bg { width: 100%; height: 18px; background: #0b0e14; border-radius: 4px; overflow: hidden; margin: 8px 0; border: 1px solid #263042; }
-  .bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.1s linear; }
+  .bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
   .pct-row { display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; }
   .stats { background: var(--panel); padding: 12px; border-radius: 8px; font-size: 12px; line-height: 1.8; border: 1px solid #263042; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
   .stats div { display: flex; justify-content: space-between; }
@@ -24,7 +24,7 @@
 </style>
 </head>
 <body>
-  <h1><span>OPTICAL FOUNTAIN RX</span><span id="engineBadge" style="font-size:11px; color:var(--muted);">INIT...</span></h1>
+  <h1><span>OPTICAL RX // TURBO v2</span><span id="engineBadge" style="font-size:11px; color:var(--muted);">INIT...</span></h1>
   <div id="errBox"></div>
   <div class="cam-box">
     <video id="video" playsinline muted></video>
@@ -35,7 +35,7 @@
     <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
     <div style="font-size:11px; color:var(--muted); display:flex; justify-content:space-between;">
       <span id="blockDetail">BLOCKS: 0 / ?</span>
-      <span id="fileDetail">WAITING FOR STREAM...</span>
+      <span id="fileDetail">枠内にQRをピッタリ収めてください</span>
     </div>
   </div>
   <div class="stats">
@@ -44,7 +44,7 @@
     <div>VALID PKTS: <span class="val" id="statValid">0</span></div>
     <div>DUP / ERR: <span class="val" id="statDrop">0 / 0</span></div>
   </div>
-  <button id="startBtn">CAMERA START</button>
+  <button id="startBtn">CAMERA START (TURBO)</button>
   <button id="resetBtn" class="reset" style="display:none;">RESET BUFFER</button>
 <script>
 
@@ -53,38 +53,34 @@ const B45_MAP = new Int8Array(128).fill(-1);
 for (let i = 0; i < B45.length; i++) B45_MAP[B45.charCodeAt(i)] = i;
 
 function decodeBase45(str) {
-  const len = str.length, out = [];
+  const len = str.length, out = new Uint8Array(Math.ceil((len * 2) / 3));
+  let ptr = 0;
   for (let i = 0; i < len; i += 3) {
     if (i + 2 < len) {
       const c = B45_MAP[str.charCodeAt(i)], d = B45_MAP[str.charCodeAt(i + 1)], e = B45_MAP[str.charCodeAt(i + 2)];
       if (c < 0 || d < 0 || e < 0) return null;
       const x = c + d * 45 + e * 2025;
       if (x > 0xFFFF) return null;
-      out.push(x >> 8, x & 0xFF);
+      out[ptr++] = x >> 8; out[ptr++] = x & 0xFF;
     } else if (i + 1 < len) {
       const c = B45_MAP[str.charCodeAt(i)], d = B45_MAP[str.charCodeAt(i + 1)];
       if (c < 0 || d < 0) return null;
       const x = c + d * 45;
       if (x > 0xFF) return null;
-      out.push(x);
+      out[ptr++] = x;
     } else return null;
   }
-  return new Uint8Array(out);
+  return out.subarray(0, ptr);
 }
 
 const crcTable = new Uint32Array(256).map((_, i) => { let c = i; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); return c; });
 const crc32 = (u8) => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
 const rng = (s) => () => { let t = s += 0x6D2B79F5; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
-// Peeling Decoder (連立方程式ソルバー)
 class FountainDecoder {
   constructor(K, chunkSize, origBytes) {
-    this.K = K;
-    this.chunkSize = chunkSize;
-    this.origBytes = origBytes;
-    this.solved = new Array(K).fill(null);
-    this.solvedCount = 0;
-    this.equations = []; // { indices: Set, data: Uint8Array }
+    this.K = K; this.chunkSize = chunkSize; this.origBytes = origBytes;
+    this.solved = new Array(K).fill(null); this.solvedCount = 0; this.equations = [];
   }
   addPacket(seed, data) {
     const r = rng(seed);
@@ -93,7 +89,6 @@ class FountainDecoder {
     while (indices.size < deg) indices.add((r() * this.K) | 0);
 
     const buf = data.slice();
-    // すでに確定済みのブロックをXORで消去
     for (const idx of Array.from(indices)) {
       if (this.solved[idx]) {
         const sb = this.solved[idx];
@@ -101,7 +96,7 @@ class FountainDecoder {
         indices.delete(idx);
       }
     }
-    if (indices.size === 0) return false; // 冗長パケット（新情報なし）
+    if (indices.size === 0) return false;
     this.equations.push({ indices, data: buf });
     this.reduce();
     return true;
@@ -116,10 +111,7 @@ class FountainDecoder {
           const idx = eq.indices.values().next().value;
           this.equations.splice(i, 1);
           if (!this.solved[idx]) {
-            this.solved[idx] = eq.data;
-            this.solvedCount++;
-            progress = true;
-            // 新たに解けたブロックを他の方程式からも消去
+            this.solved[idx] = eq.data; this.solvedCount++; progress = true;
             for (const other of this.equations) {
               if (other.indices.has(idx)) {
                 for (let b = 0; b < this.chunkSize; b++) other.data[b] ^= eq.data[b];
@@ -127,9 +119,7 @@ class FountainDecoder {
               }
             }
           }
-        } else if (eq.indices.size === 0) {
-          this.equations.splice(i, 1);
-        }
+        } else if (eq.indices.size === 0) this.equations.splice(i, 1);
       }
     }
   }
@@ -148,15 +138,21 @@ const $ = (id) => document.getElementById(id);
 let decoder = null, seenSeeds = new Set(), validPkts = 0, dupPkts = 0, errPkts = 0;
 let startTime = 0, scanCnt = 0, lastFpsT = 0, scanning = false, detector = null;
 
+// 高速化用オフスクリーンCanvas（中央70%だけを540x540に切り出して解析）
+const CROP_SIZE = 540;
+const cropCanvas = document.createElement('canvas');
+cropCanvas.width = cropCanvas.height = CROP_SIZE;
+const cropCtx = cropCanvas.getContext('2d', { alpha: false, desynchronized: true });
+
 function showErr(msg) { const b = $('errBox'); b.style.display = 'block'; b.textContent = msg; }
 
 if ('BarcodeDetector' in window) {
   detector = new BarcodeDetector({ formats: ['qr_code'] });
-  $('engineBadge').textContent = "HW ACCEL: BarcodeDetector";
+  $('engineBadge').textContent = "TURBO CROP + HW ACCEL";
   $('engineBadge').style.color = "var(--accent)";
 } else {
   $('engineBadge').textContent = "UNSUPPORTED BROWSER";
-  showErr("お使いのブラウザはBarcodeDetectorに非対応です。Android版の最新Google Chromeで開いてください。");
+  showErr("Android版の最新Google Chromeで開いてください。");
 }
 
 function processQRText(text) {
@@ -193,7 +189,7 @@ function processQRText(text) {
   $('blockDetail').textContent = `BLOCKS: ${decoder.solvedCount} / ${decoder.K}`;
 
   const elapsed = (performance.now() - startTime) / 1000;
-  if (elapsed > 0.2) {
+  if (elapsed > 0.15) {
     const recBytes = decoder.solvedCount * decoder.chunkSize;
     $('statSpeed').textContent = ((recBytes / 1024) / elapsed).toFixed(1) + " KB/s";
   }
@@ -214,10 +210,18 @@ async function scanLoop() {
   if (!scanning) return;
   const video = $('video');
   if (video.readyState === video.HAVE_ENOUGH_DATA && detector) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const minDim = Math.min(vw, vh);
+    const cropDim = (minDim * 0.74) | 0; // ガイド枠(70%)より少し広めに切り出し
+    const sx = ((vw - cropDim) / 2) | 0;
+    const sy = ((vh - cropDim) / 2) | 0;
+    cropCtx.drawImage(video, sx, sy, cropDim, cropDim, 0, 0, CROP_SIZE, CROP_SIZE);
+
     try {
-      const codes = await detector.detect(video);
+      const codes = await detector.detect(cropCanvas);
       for (const c of codes) processQRText(c.rawValue);
     } catch (e) {}
+
     scanCnt++;
     const now = performance.now();
     if (now - lastFpsT >= 1000) {
@@ -227,13 +231,19 @@ async function scanLoop() {
     $('statValid').textContent = validPkts;
     $('statDrop').textContent = `${dupPkts} / ${errPkts}`;
   }
-  requestAnimationFrame(scanLoop);
+  setTimeout(scanLoop, 0); // rAFの描画待ちを挟まず最速ループ
 }
 
 $('startBtn').onclick = async () => {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 1280 }, frameRate: { ideal: 60 } }
+      video: {
+        facingMode: 'environment',
+        width: { ideal: 1080 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 60 },
+        focusMode: { ideal: 'continuous' }
+      }
     });
     const video = $('video');
     video.srcObject = stream;
@@ -243,7 +253,7 @@ $('startBtn').onclick = async () => {
     lastFpsT = performance.now();
     scanLoop();
   } catch (e) {
-    showErr("カメラ起動エラー: HTTPS環境で開いているか、カメラ権限を確認してください (" + e.message + ")");
+    showErr("カメラ起動エラー: HTTPS環境で開いているか確認してください (" + e.message + ")");
   }
 };
 
