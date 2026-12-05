@@ -155,22 +155,31 @@ let decoder = null, seenSeeds = new Set(), validPkts = 0, dupPkts = 0, errPkts =
 let chCnt = new Uint32Array(3);
 let startTime = 0, scanCnt = 0, lastFpsT = 0, scanning = false, detector = null;
 
-// 正方形ガイド枠を高精細 600x600 で切り出し、R/G/Bの3枚のCanvasへ分離
-const SIZE = 600;
+// 高精細 680x680 で切り出し（微細ドットのR/B分離精度を向上）
+const SIZE = 680;
 const srcCanvas = document.createElement('canvas'); srcCanvas.width = srcCanvas.height = SIZE;
 const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
 
-const chCanvases = [0, 1, 2].map(() => {
+const chCanvases = Array.from({ length: 3 }, () => {
   const c = document.createElement('canvas'); c.width = c.height = SIZE; return c;
 });
 const chCtxs = chCanvases.map(c => c.getContext('2d', { alpha: false }));
 const chImgs = chCtxs.map(ctx => ctx.createImageData(SIZE, SIZE));
 
+// コントラスト強調用の高速ルックアップテーブル (S字トーンカーブ: 中間グレーを白黒へ引き離す)
+const LUT = new Uint8ClampedArray(256);
+for (let i = 0; i < 256; i++) {
+  const norm = i / 255;
+  // シグモイド風の急峻カーブ（閾値0.48付近で白黒をパキッと分離）
+  const stretched = 1 / (1 + Math.exp(-12 * (norm - 0.48)));
+  LUT[i] = (stretched * 255) | 0;
+}
+
 function showErr(msg) { const b = $('errBox'); b.style.display = 'block'; b.textContent = msg; }
 
 if ('BarcodeDetector' in window) {
   detector = new BarcodeDetector({ formats: ['qr_code'] });
-  $('engineBadge').textContent = "RGB 3-CH DEMUX READY";
+  $('engineBadge').textContent = "CHROMA-CANCEL v6.0";
   $('engineBadge').style.color = "var(--accent)";
 } else {
   $('engineBadge').textContent = "UNSUPPORTED BROWSER";
@@ -243,18 +252,26 @@ async function scanLoop() {
     const sy = ((vh - cropDim) / 2) | 0;
     srcCtx.drawImage(video, sx, sy, cropDim, cropDim, 0, 0, SIZE, SIZE);
 
-    // ピクセル配列を取得してR/G/Bの3枚のグレースケール画像へ分離
     const srcData = srcCtx.getImageData(0, 0, SIZE, SIZE).data;
     const dR = chImgs[0].data, dG = chImgs[1].data, dB = chImgs[2].data;
+
+    // 色干渉キャンセル（クロストーク除去）＋ 動的コントラスト強調ループ
     for (let i = 0; i < srcData.length; i += 4) {
       const r = srcData[i], g = srcData[i + 1], b = srcData[i + 2];
-      dR[i] = dR[i + 1] = dR[i + 2] = r; dR[i + 3] = 255;
-      dG[i] = dG[i + 1] = dG[i + 2] = g; dG[i + 3] = 255;
-      dB[i] = dB[i + 1] = dB[i + 2] = b; dB[i + 3] = 255;
+
+      // R: 緑(G)からの漏れ込みを28%カットし、赤ゲインを1.2倍補正
+      const cleanR = LUT[Math.max(0, Math.min(255, (r * 1.20 - g * 0.28) | 0))];
+      // G: 最も高解像度なため、R/Bからのわずかな漏れのみ10%カット
+      const cleanG = LUT[Math.max(0, Math.min(255, (g * 1.10 - r * 0.08 - b * 0.08) | 0))];
+      // B: 青センサーは感度が低いためゲイン1.28倍＋緑(G)の漏れを30%カット
+      const cleanB = LUT[Math.max(0, Math.min(255, (b * 1.28 - g * 0.30) | 0))];
+
+      dR[i] = dR[i + 1] = dR[i + 2] = cleanR; dR[i + 3] = 255;
+      dG[i] = dG[i + 1] = dG[i + 2] = cleanG; dG[i + 3] = 255;
+      dB[i] = dB[i + 1] = dB[i + 2] = cleanB; dB[i + 3] = 255;
     }
     for (let c = 0; c < 3; c++) chCtxs[c].putImageData(chImgs[c], 0, 0);
 
-    // 3チャンネルを並列デコード
     try {
       const results = await Promise.all([
         detector.detect(chCanvases[0]),
